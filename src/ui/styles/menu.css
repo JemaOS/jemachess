@@ -286,13 +286,24 @@
 
 /* Settings Panel */
 .settings-panel {
-  padding: var(--spacing-lg) var(--spacing-xl);
+  --settings-panel-pad-y: var(--spacing-lg);
+  padding: var(--settings-panel-pad-y) var(--spacing-xl);
   max-width: 550px;
   width: 90%;
   margin: auto;
   min-height: auto;
-  max-height: none;
-  overflow-y: visible;
+  /* The panel is centered with a transform: without a viewport bound its
+     content can be taller than the screen and gets clipped on both sides
+     (forcing users to zoom out). Keep it inside the viewport and scroll
+     inside the panel instead. */
+  max-height: calc(100vh - 2 * var(--spacing-md));
+  max-height: calc(100dvh - 2 * var(--spacing-md));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(125, 130, 234, 0.4) var(--scrollbar-track);
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg);
@@ -325,12 +336,18 @@
 }
 
 .settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
   padding-bottom: var(--spacing-md);
   border-bottom: 1px solid var(--divider);
+  background: var(--panel-bg-strong);
+  /* Cover the panel's top padding when the header sticks while scrolling. */
+  box-shadow: 0 calc(-1 * var(--settings-panel-pad-y, 0px)) 0 0 var(--panel-bg-strong);
 }
 
 .settings-back {
@@ -726,8 +743,9 @@
 /* Responsive - Laptop (13-16 inch) */
 @media (max-width: 1439px) and (min-width: 1025px) {
   .settings-panel {
+    --settings-panel-pad-y: var(--spacing-md);
     max-width: 500px;
-    padding: var(--spacing-md) var(--spacing-lg);
+    padding: var(--settings-panel-pad-y) var(--spacing-lg);
   }
   
   .settings-header {
@@ -788,8 +806,9 @@
 /* Responsive - Laptop 14 pouces (1280px - 1366px) */
 @media (max-width: 1366px) and (min-width: 1025px) {
   .settings-panel {
+    --settings-panel-pad-y: var(--spacing-md);
     max-width: 480px;
-    padding: var(--spacing-md) var(--spacing-lg);
+    padding: var(--settings-panel-pad-y) var(--spacing-lg);
   }
   
   .settings-section {
@@ -814,8 +833,9 @@
 /* Responsive - Tablet */
 @media (max-width: 1024px) and (min-width: 769px) {
   .settings-panel {
+    --settings-panel-pad-y: var(--spacing-lg);
     max-width: 500px;
-    padding: var(--spacing-lg);
+    padding: var(--settings-panel-pad-y);
   }
   
   .piece-set-selector {
@@ -839,8 +859,9 @@
   }
   
   .settings-panel {
+    --settings-panel-pad-y: var(--spacing-md);
     max-width: 100%;
-    padding: var(--spacing-md);
+    padding: var(--settings-panel-pad-y);
   }
   
   .piece-set-selector {
@@ -904,7 +925,8 @@
   }
   
   .settings-panel {
-    padding: var(--spacing-sm);
+    --settings-panel-pad-y: var(--spacing-sm);
+    padding: var(--settings-panel-pad-y);
   }
   
   .settings-header {
@@ -971,6 +993,7 @@
 /* Mobile: full-height settings sheet, safe areas, always scrollable */
 @media (max-width: 640px) {
   .settings-panel {
+    --settings-panel-pad-y: calc(env(safe-area-inset-top, 0px) + 16px);
     position: fixed;
     inset: 0;
     top: 0;
@@ -986,7 +1009,7 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding:
-      calc(env(safe-area-inset-top, 0px) + 16px)
+      var(--settings-panel-pad-y)
       16px
       calc(env(safe-area-inset-bottom, 0px) + 16px);
   }
@@ -1046,5 +1069,124 @@
 
   .settings-description {
     font-size: 12px;
+  }
+}
+
+/* Short desktop viewports (1080p laptops with browser chrome, 900px, 768px).
+   Tighten the vertical rhythm so the whole panel fits without zooming out;
+   the panel still scrolls internally if the screen is even shorter. */
+@media (min-width: 769px) and (max-height: 1000px) {
+  .settings-panel {
+    --settings-panel-pad-y: var(--spacing-md);
+    padding: var(--settings-panel-pad-y) var(--spacing-lg);
+  }
+
+  .settings-header {
+    margin-bottom: var(--spacing-md);
+    padding-bottom: var(--spacing-sm);
+  }
+
+  .settings-title {
+    font-size: var(--font-size-lg);
+  }
+
+  .settings-section {
+    margin-bottom: var(--spacing-md);
+  }
+
+  .settings-section-title {
+    margin-bottom: var(--spacing-xs);
+  }
+
+  .settings-option {
+    padding: var(--spacing-xs) 0;
+  }
+
+  .theme-mode-selector,
+  .piece-set-selector,
+  .lang-selector {
+    margin-top: var(--spacing-sm);
+  }
+
+  .theme-mode-preview {
+    height: 36px;
+  }
+
+  .piece-set-preview {
+    padding: var(--spacing-xs);
+    margin-bottom: var(--spacing-xs);
+  }
+
+  .piece-set-preview img,
+  .piece-set-preview svg,
+  .piece-set-preview > div {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Even shorter desktop viewports (1366x768, 1280x800): go denser so the
+   panel still fits in one screen whenever possible. */
+@media (min-width: 769px) and (max-height: 820px) {
+  .settings-panel {
+    --settings-panel-pad-y: 12px;
+    padding: var(--settings-panel-pad-y) var(--spacing-md);
+  }
+
+  .settings-header {
+    margin-bottom: var(--spacing-sm);
+    padding-bottom: 6px;
+  }
+
+  .settings-title {
+    font-size: var(--font-size-md);
+  }
+
+  .settings-section {
+    margin-bottom: 10px;
+  }
+
+  .settings-section-title {
+    margin-bottom: 2px;
+  }
+
+  .settings-option {
+    padding: 2px 0;
+  }
+
+  .settings-label {
+    font-size: var(--font-size-sm);
+  }
+
+  .settings-description {
+    font-size: var(--font-size-xs);
+  }
+
+  .theme-mode-selector,
+  .piece-set-selector,
+  .lang-selector {
+    margin-top: 6px;
+  }
+
+  .theme-mode-option,
+  .lang-option {
+    padding: 6px 4px;
+  }
+
+  .theme-mode-preview {
+    height: 30px;
+  }
+
+  .piece-set-option {
+    padding: var(--spacing-xs);
+  }
+
+  .piece-set-preview {
+    padding: 2px;
+    margin-bottom: 2px;
+  }
+
+  .piece-set-name {
+    font-size: var(--font-size-xs);
   }
 }
