@@ -196,10 +196,10 @@ const PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Rafraîchir la page', 'Reload the page'],
 
   // ── Difficulty (component is in English) ────────────────────────────────
-  ['Easy', 'Facile'],
-  ['Medium', 'Moyen'],
-  ['Hard', 'Difficile'],
-  ['Master', 'Maître'],
+  // NOTE: these are [english, french]. They are listed in a dedicated array
+  // below (EN_SOURCE_PAIRS) so the French->English map never treats an English
+  // word as a French source (which created a Facile<->Easy cycle and crashed
+  // the tab). The French-first duplicates live in the "Added 2026-11" block.
   ['Perfect for beginners. Makes occasional mistakes.', 'Parfait pour débuter. Fait parfois des erreurs.'],
   ['A balanced challenge. Plays solid moves.', 'Un défi équilibré. Joue des coups solides.'],
   ['Strong play. Finds tactical combinations.', 'Jeu solide. Trouve les combinaisons tactiques.'],
@@ -666,8 +666,43 @@ const PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Mondial', 'World'],
 ];
 
-const FR_TO_EN = new Map(PAIRS.filter(([fr, en]) => fr !== en).map(([fr, en]) => [fr, en]));
-const EN_TO_FR = new Map(PAIRS.filter(([fr, en]) => fr !== en).map(([fr, en]) => [en, fr]));
+/** [english, french] pairs for components written in English. EN->FR only. */
+const EN_SOURCE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['Easy', 'Facile'],
+  ['Medium', 'Moyen'],
+  ['Hard', 'Difficile'],
+  ['Master', 'Maître'],
+];
+
+/**
+ * Build a one-way translation map while dropping any pair that would create a
+ * translation cycle (A -> B when B -> A already exists).
+ *
+ * The dictionary mixes French-first and English-first entries (some components
+ * were written in English), so a naive map ended up with both `Facile -> Easy`
+ * and `Easy -> Facile`. The MutationObserver re-translates every text node it
+ * writes, so such a cycle flipped a string back and forth forever: the main
+ * thread locked up and the tab crashed when the difficulty modal opened.
+ * Keeping the map acyclic makes translation idempotent and lets it settle.
+ */
+function buildTranslationMap(sourceIndex: 0 | 1): Map<string, string> {
+  const map = new Map<string, string>();
+  const targetIndex = (sourceIndex === 0 ? 1 : 0) as 0 | 1;
+  const pairs: ReadonlyArray<readonly [string, string]> =
+    sourceIndex === 1 ? [...PAIRS, ...EN_SOURCE_PAIRS] : PAIRS;
+  for (const pair of pairs) {
+    const source = pair[sourceIndex];
+    const target = pair[targetIndex];
+    if (!source || source === target) continue;
+    // Skip if it would create a 2-cycle with a pair already registered.
+    if (map.get(target) === source) continue;
+    if (!map.has(source)) map.set(source, target);
+  }
+  return map;
+}
+
+const FR_TO_EN = buildTranslationMap(0);
+const EN_TO_FR = buildTranslationMap(1);
 
 /**
  * Interpolated messages (names, counts, codes) render as a single text node,
@@ -737,18 +772,30 @@ export function getLang(): Lang {
 
 const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
 
+/**
+ * Translate a single string for the given language.
+ * Exported for tests; returns null when nothing changes.
+ */
+export function translateForLang(value: string, lang: Lang): string | null {
+  return translateText(value, lang === 'en' ? FR_TO_EN : EN_TO_FR);
+}
+
 function translateText(value: string, map: Map<string, string>): string | null {
   if (!value || !value.trim()) return null;
   const leading = value.match(/^\s*/)?.[0] ?? '';
   const trailing = value.match(/\s*$/)?.[0] ?? '';
   const core = value.trim();
   const target = map.get(core);
-  if (target && target !== core) return `${leading}${target}${trailing}`;
+  if (target && target !== core && map.get(target) !== core) {
+    return `${leading}${target}${trailing}`;
+  }
   const patterns = map === FR_TO_EN ? FR_TO_EN_PATTERNS : EN_TO_FR_PATTERNS;
   for (const [pattern, replacement] of patterns) {
     if (pattern.test(core)) {
       const next = core.replace(pattern, replacement);
-      if (next !== core) return `${leading}${next}${trailing}`;
+      // Guard: never return a result that translates straight back, which would
+      // make the observer re-trigger itself in an endless loop.
+      if (next !== core && map.get(next) !== core) return `${leading}${next}${trailing}`;
     }
   }
   return null;
@@ -782,6 +829,8 @@ function translateTree(root: Node, map: Map<string, string>): void {
 }
 
 let observer: MutationObserver | null = null;
+/** True while the observer itself mutates the DOM, to ignore self-triggered records. */
+let applying = false;
 
 /** Re-translates the whole document for the current language. */
 export function retranslate(): void {
@@ -808,18 +857,24 @@ export function initI18n(): void {
 
   if (observer) observer.disconnect();
   observer = new MutationObserver((mutations) => {
+    if (applying) return;
     const map = getLang() === 'en' ? FR_TO_EN : EN_TO_FR;
-    for (const mutation of mutations) {
-      if (mutation.type === 'characterData') {
-        if (mutation.target.nodeType === Node.TEXT_NODE) {
-          const next = translateText(mutation.target.nodeValue ?? '', map);
-          if (next !== null) mutation.target.nodeValue = next;
+    applying = true;
+    try {
+      for (const mutation of mutations) {
+        if (mutation.type === 'characterData') {
+          if (mutation.target.nodeType === Node.TEXT_NODE) {
+            const next = translateText(mutation.target.nodeValue ?? '', map);
+            if (next !== null) mutation.target.nodeValue = next;
+          }
+          continue;
         }
-        continue;
+        for (const node of Array.from(mutation.addedNodes)) {
+          translateTree(node, map);
+        }
       }
-      for (const node of Array.from(mutation.addedNodes)) {
-        translateTree(node, map);
-      }
+    } finally {
+      applying = false;
     }
   });
   observer.observe(document.body, {
